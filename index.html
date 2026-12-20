@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Today</title>
+<style>
+  /* ===== Easy settings: change these to restyle the widget ===== */
+  :root {
+    --text-color: #e6e6e5;   /* color of the weekday */
+    --background: transparent; /* use a color like #202020 if you want a box */
+    --size: 64px;            /* how big the weekday is */
+    --weight: 700;           /* 400 = normal, 700 = bold */
+  }
+  /* ============================================================= */
+  html, body {
+    margin: 0;
+    height: 100%;
+    background: var(--background);
+  }
+  body {
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    padding-left: 4px;
+    box-sizing: border-box;
+    font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;
+  }
+  #day {
+    color: var(--text-color);
+    font-size: var(--size);
+    font-weight: var(--weight);
+    letter-spacing: 0.02em;
+    line-height: 1;
+  }
+</style>
+</head>
+<body>
+  <div id="day"></div>
+  <script>
+    // Shows today's weekday using your computer's own clock and time zone.
+    function showDay() {
+      document.getElementById("day").textContent =
+        new Date().toLocaleDateString("en-US", { weekday: "long" });
+    }
+    showDay();
+    setInterval(showDay, 60 * 1000); // re-check every minute so it flips at midnight
+  </script>
+</body>
+</html>
