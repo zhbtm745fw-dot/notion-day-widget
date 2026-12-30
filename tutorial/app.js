@@ -191,6 +191,7 @@ function frameBox() {   // where the video sits inside the shared tab picture
   const ox = (feed.videoWidth - innerWidth * k) / 2, oy = (feed.videoHeight - innerHeight * k) / 2;
   return [ox + r.left * k, oy + r.top * k, r.width * k, r.height * k];
 }
+const noCaptions = () => { try { player.setOption("captions", "track", {}) } catch { } };
 async function shoot(steps) {
   steps = steps.filter(s => s.time != null);
   if (!steps.length) return;
@@ -203,14 +204,16 @@ async function shoot(steps) {
     player.mute(); player.seekTo(Math.max(0, steps[0].time - 1), true); player.playVideo();
     const t0 = Date.now();
     while (!(player.getPlayerState() === 1 && player.getCurrentTime() > 0)) { if (playerError) throw new Error("embed"); if (Date.now() - t0 > 90000) throw new Error("The video didn't start playing."); await wait(200) }
-    $("stage").classList.add("shut"); await wait(3500); const missed = [];
+    $("stage").classList.add("shut"); const missed = [];
     for (let i = 0; i < steps.length; i++) {
-      say2(`Taking picture ${i + 1} of ${steps.length}. Keep this tab open.`);
-      const t = steps[i].time; player.seekTo(t, true); if (player.getPlayerState() !== 1) player.playVideo();
+      say2(`Taking picture ${i + 1} of ${steps.length}. About 5 seconds each. Keep this tab open.`);
+      const t = Math.max(0, steps[i].time - .5); player.setPlaybackRate?.(.25); player.seekTo(t, true); if (player.getPlayerState() !== 1) player.playVideo();
       const a = Date.now(); let there = false;
       while (Date.now() - a < 15000) { await wait(150); if (!live()) throw new Error("Sharing was stopped before all the pictures were taken."); const n = player.getCurrentTime(); if (player.getPlayerState() === 1 && n >= t + .25 && n < t + 6) { there = true; break } }
       if (!there) { missed.push(doc.steps.indexOf(steps[i]) + 1); continue }
-      await wait(350); await freshFrames(3);
+      // YouTube covers the picture with its title and buttons for about 4 seconds after a jump.
+      // Slow motion lets that clear while the video moves on by only about 1 second.
+      noCaptions(); await wait(4300); noCaptions(); await wait(250); await freshFrames(3);
       setImage(steps[i], await toBlob(feed, feed.videoWidth, feed.videoHeight, frameBox()));
     }
     if (missed.length) fail(`The video was too slow to load for step ${missed.join(", ")}. Click "2 sec later" on ${missed.length > 1 ? "those steps" : "that step"} to try again.`);
