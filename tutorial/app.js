@@ -171,7 +171,7 @@ let feed = null;
 async function openFeed() {
   feed?.remove(); feed = document.createElement("video"); feed.id = "feed"; feed.muted = true; feed.playsInline = true; feed.srcObject = stream; document.body.append(feed);   // must stay on the page, or browsers stop updating it
  
-  stream.getVideoTracks()[0].addEventListener("ended", stopStream); await feed.play(); refreshBar();
+  stream.getVideoTracks()[0].addEventListener("ended", stopStream); await Promise.race([feed.play().catch(() => { }), wait(1500)]); refreshBar();
 }
 const frames = () => feed.getVideoPlaybackQuality().totalVideoFrames;
 async function freshFrames(n) {   // the shared picture must really have moved on, or the screenshot would be an old one
