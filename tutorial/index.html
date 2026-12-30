@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://www.youtube.com https://s.ytimg.com; style-src 'self' 'unsafe-inline'; img-src https: data: blob:; media-src blob:; frame-src https://www.youtube.com; connect-src https://generativelanguage.googleapis.com https://r.jina.ai https://www.youtube.com https://api.github.com https://wsrv.nl; base-uri 'none'; form-action 'none'">
+<title>Tutorial Maker</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%23e0a526'/><path d='M8 10h16M8 16h16M8 22h10' stroke='%231b1b1b' stroke-width='3' stroke-linecap='round'/></svg>">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>Tutorial Maker</h1>
+  <button id="gear" class="quiet" type="button">Settings</button>
+</header>
+
+<main>
+  <section id="setup" class="panel" hidden>
+    <h2>Set up once</h2>
+    <p>Both are free, with no card needed. They're saved only in this browser.</p>
+    <div class="field">
+      <label for="gkey">1. Google AI key <span id="gstate"></span></label>
+      <p class="hint">Reads the video or article. Open <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio</a>, click <b>Create API key</b>, copy it and paste it here.</p>
+      <input id="gkey" type="password" autocomplete="off" spellcheck="false" placeholder="Paste the Google AI key">
+    </div>
+    <div class="field">
+      <label for="tkey">2. GitHub token <span id="tstate"></span></label>
+      <p class="hint">Saves the pictures so Notion can show them. <a id="tokenlink" target="_blank" rel="noopener">Open the GitHub token page</a>, then:</p>
+      <ul class="hint">
+        <li><b>Expiration:</b> No expiration</li>
+        <li><b>Repository access:</b> Only select repositories, then <b id="reponame"></b></li>
+        <li><b>Permissions:</b> add <b>Contents</b> and set it to <b>Read and write</b></li>
+        <li>Click <b>Generate token</b>, copy it and paste it here</li>
+      </ul>
+      <input id="tkey" type="password" autocomplete="off" spellcheck="false" placeholder="Paste the GitHub token">
+    </div>
+    <div class="row">
+      <button id="savekeys" type="button">Save and check</button>
+      <button id="sample" class="quiet" type="button">Copy a sample to test in Notion</button>
+      <button id="clearkeys" class="quiet" type="button">Remove keys</button>
+    </div>
+    <p id="setupmsg" class="msg" role="status"></p>
+  </section>
+
+  <form id="form">
+    <label for="url">Paste a YouTube or article link</label>
+    <div class="row">
+      <input id="url" type="text" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://www.youtube.com/watch?v=...">
+      <button id="go" type="submit">Make instructions</button>
+    </div>
+    <p class="hint">For videos, your browser asks to share <b>this tab</b>. Click <b>Share</b>, and it takes the screenshots by itself.</p>
+  </form>
+
+  <section id="status" class="panel" hidden role="status"><span class="spin"></span><span id="statustext"></span></section>
+  <section id="error" class="panel bad" hidden role="alert"></section>
+
+  <section id="result" hidden>
+    <div class="bar">
+      <button id="copy" type="button">Copy for Notion</button>
+      <button id="reshoot" class="quiet" type="button" hidden>Take screenshots</button>
+      <button id="manual" class="quiet" type="button" hidden>Use another tab</button>
+      <span id="copymsg" class="msg" role="status"></span>
+    </div>
+    <article id="doc"></article>
+  </section>
+
+  <section id="recent" hidden>
+    <h2>Recent</h2>
+    <ul id="recentlist"></ul>
+  </section>
+</main>
+
+<div id="stage" aria-hidden="true">
+  <div id="frame"><div id="player"></div><div id="shield"></div></div>
+  <p id="stagetext"></p>
+</div>
+<input id="file" type="file" accept="image/*" hidden>
+<script src="config.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
