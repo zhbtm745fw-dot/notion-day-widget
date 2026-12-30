@@ -211,7 +211,7 @@ async function startVideo(at) {
 }
 function lowQuality(steps) {   // YouTube decides the quality. Say what it sent and what to do about it
   const got = steps.find(s => s.quality)?.quality, all = steps.length === doc.steps.length;
-  const fix = navigator.brave ? "Click the orange Brave lion next to the address bar and turn Shields off for this site. The page reloads. Then click Retake all screenshots. Still blurry? Open this site in Edge." : "Click Retake all screenshots, or open this site in another browser, such as Edge.";
+  const fix = navigator.brave ? "Click the orange Brave lion next to the address bar and turn Shields off for this site. The page reloads. Open this tutorial again under Recent, then click Retake all screenshots. Still blurry? Open this site in Edge." : "Click Retake all screenshots, or open this site in another browser, such as Edge.";
   return `YouTube only sent this browser a ${got || "low-quality"} video, so ${all ? "the pictures are" : "step " + steps.map(s => doc.steps.indexOf(s) + 1).join(", ") + (steps.length > 1 ? " are" : " is")} blurry. This is not your internet. ${fix}`;
 }
 const noCaptions = () => { try { player.setOption("captions", "track", {}) } catch { } };
