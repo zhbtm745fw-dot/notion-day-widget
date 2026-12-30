@@ -171,7 +171,7 @@ let feed = null;
 async function openFeed() {
   feed?.remove(); feed = document.createElement("video"); feed.id = "feed"; feed.muted = true; feed.playsInline = true; feed.srcObject = stream; document.body.append(feed);   // must stay on the page, or browsers stop updating it
  
-  stream.getVideoTracks()[0].addEventListener("ended", stopStream); await Promise.race([feed.play().catch(() => { }), wait(1500)]); refreshBar();
+  stream.getVideoTracks()[0].contentHint = "detail"; stream.getVideoTracks()[0].addEventListener("ended", stopStream); await Promise.race([feed.play().catch(() => { }), wait(1500)]); refreshBar();
 }
 const frames = () => feed.getVideoPlaybackQuality().totalVideoFrames;
 async function freshFrames(n) {   // the shared picture must really have moved on, or the screenshot would be an old one
@@ -179,13 +179,24 @@ async function freshFrames(n) {   // the shared picture must really have moved o
   while (frames() < from + n) { if (Date.now() - t > 8000) throw new Error("The shared screen froze, so the screenshots were stopped. Keep this tab in front and click Take screenshots again."); await wait(60) }
 }
 function toBlob(src, w, h, box) {
-  const b = box || [0, 0, w, h], k = Math.min(1, 1600 / b[2]), c = document.createElement("canvas");
+  const b = box || [0, 0, w, h], k = Math.min(1, 1920 / b[2]), c = document.createElement("canvas");
   c.width = Math.round(b[2] * k); c.height = Math.round(b[3] * k);
-  c.getContext("2d").drawImage(src, b[0], b[1], b[2], b[3], 0, 0, c.width, c.height);
+  const x = c.getContext("2d"); x.imageSmoothingQuality = "high";
+  x.drawImage(src, b[0], b[1], b[2], b[3], 0, 0, c.width, c.height);
   return new Promise((ok, no) => c.toBlob(x => x ? ok(x) : no(new Error("The picture came out empty.")), "image/jpeg", C.quality));
 }
-async function stageOpen() { document.documentElement.style.overflow = "hidden"; $("stage").classList.add("live"); await wait(400) }
-async function stageClose() { try { player.pauseVideo() } catch { } $("stage").classList.remove("live", "shut"); document.documentElement.style.overflow = "" }
+function fit() { const on = $("stage").classList.contains("live"); $("frame").style.setProperty("--k", on ? Math.min(innerWidth / 1920, innerHeight / 1080) : 1 / 6) }
+addEventListener("resize", fit);
+const LEVELS = ["tiny", "small", "medium", "large", "hd720", "hd1080"], NAMES = { tiny: "144p", small: "240p", medium: "360p", large: "480p", hd720: "720p", hd1080: "1080p" };
+const level = q => /^(hd1080|hd1440|hd2160|highres)/.test(q) ? 5 : LEVELS.indexOf(q);
+const bestLevel = () => Math.max(-1, ...(player.getAvailableQualityLevels?.() || []).map(level));
+async function sharpen(ms) {   // wait until the best quality the video offers (up to 1080p) is on screen
+  const t = Date.now();
+  while (level(player.getPlaybackQuality?.()) < bestLevel()) { if (Date.now() - t > ms) return false; await wait(200) }
+  return true;
+}
+async function stageOpen() { document.documentElement.style.overflow = "hidden"; $("stage").classList.add("live"); fit(); await wait(400) }
+async function stageClose() { try { player.pauseVideo() } catch { } $("stage").classList.remove("live", "shut"); fit(); document.documentElement.style.overflow = "" }
 function frameBox() {   // where the video sits inside the shared tab picture
   const k = Math.min(feed.videoWidth / innerWidth, feed.videoHeight / innerHeight), r = $("frame").getBoundingClientRect();
   const ox = (feed.videoWidth - innerWidth * k) / 2, oy = (feed.videoHeight - innerHeight * k) / 2;
@@ -197,14 +208,15 @@ async function shoot(steps) {
   if (!steps.length) return;
   await openPlayer(doc.id);
   if (playerError) throw new Error("embed");
-  const say2 = t => { $("stagetext").textContent = t };
+  const say2 = t => { $("stagetext").textContent = t; $("stagetext").hidden = !t };
   await stageOpen();
   try {
     say2("Starting the video. If an ad plays, let it finish. Keep this tab open.");
     player.mute(); player.seekTo(Math.max(0, steps[0].time - 1), true); player.playVideo();
     const t0 = Date.now();
     while (!(player.getPlayerState() === 1 && player.getCurrentTime() > 0)) { if (playerError) throw new Error("embed"); if (Date.now() - t0 > 90000) throw new Error("The video didn't start playing."); await wait(200) }
-    $("stage").classList.add("shut"); const missed = [];
+    $("stage").classList.add("shut"); const missed = [], soft = [];
+    say2("Waiting for the sharpest picture..."); await sharpen(12000);
     for (let i = 0; i < steps.length; i++) {
       say2(`Taking picture ${i + 1} of ${steps.length}. About 5 seconds each. Keep this tab open.`);
       const t = Math.max(0, steps[i].time - .5); player.setPlaybackRate?.(.25); player.seekTo(t, true); if (player.getPlayerState() !== 1) player.playVideo();
@@ -213,9 +225,14 @@ async function shoot(steps) {
       if (!there) { missed.push(doc.steps.indexOf(steps[i]) + 1); continue }
       // YouTube covers the picture with its title and buttons for about 4 seconds after a jump.
       // Slow motion lets that clear while the video moves on by only about 1 second.
-      noCaptions(); await wait(4300); noCaptions(); await wait(250); await freshFrames(3);
+      noCaptions(); await wait(4300); noCaptions(); await wait(250);
+      if (!await sharpen(8000)) soft.push(doc.steps.indexOf(steps[i]) + 1);
+      steps[i].quality = NAMES[LEVELS[level(player.getPlaybackQuality?.())]] || ""; say2(""); await wait(120); await freshFrames(4);
       setImage(steps[i], await toBlob(feed, feed.videoWidth, feed.videoHeight, frameBox()));
     }
+    const lines = Math.round(frameBox()[3]);
+    if (lines < 700) fail(`These pictures are only ${lines} lines tall because the window is small. Make it full screen with F11, then click Retake all screenshots.`);
+    if (soft.length) fail(`Your internet was too slow for the sharpest picture on step ${soft.join(", ")}. Click "2 sec later" there, or Retake all screenshots.`);
     if (missed.length) fail(`The video was too slow to load for step ${missed.join(", ")}. Click "2 sec later" on ${missed.length > 1 ? "those steps" : "that step"} to try again.`);
   } finally { await stageClose(); draw() }
 }
@@ -349,7 +366,7 @@ function draw() {
   $("doc").innerHTML = `<h2>${esc(d.title)}</h2><p>${esc(d.summary)}</p><p><b>Source:</b> <a href="${esc(d.source)}" target="_blank" rel="noopener">${esc(d.sourceName)}</a></p>` +
     (d.needs.length ? `<h2>What you need</h2><ul>${d.needs.map(n => `<li>${esc(n)}</li>`).join("")}</ul>` : "") +
     d.steps.map((s, i) => `<section class="step${active === i ? " on" : ""}" data-i="${i}" tabindex="0"><h3>Step ${i + 1}: ${esc(s.title)}</h3><p>${esc(s.text)}</p>${s.code ? `<pre><code>${esc(s.code)}</code></pre>` : ""}${s.preview ? `<img src="${esc(s.preview)}" alt="Picture for step ${i + 1}">` : `<div class="empty">No picture yet</div>`}${s.tip ? `<p class="tip"><b>Tip:</b> ${esc(s.tip)}</p>` : ""}<div class="row">` +
-      (d.kind === "video" && s.time != null ? (canShoot() && !d.noEmbed ? `<button class="quiet small" data-a="back">2 sec earlier</button><button class="quiet small" data-a="next">2 sec later</button>` : "") + `<a class="hint" href="${esc(d.source)}&t=${Math.floor(s.time)}s" target="_blank" rel="noopener">${mmss(s.time)}</a>` : "") +
+      (d.kind === "video" && s.time != null ? (canShoot() && !d.noEmbed ? `<button class="quiet small" data-a="back">2 sec earlier</button><button class="quiet small" data-a="next">2 sec later</button>` : "") + `<a class="hint" href="${esc(d.source)}&t=${Math.floor(s.time)}s" target="_blank" rel="noopener">${mmss(s.time)}${s.quality ? " · " + s.quality : ""}</a>` : "") +
       `<button class="quiet small" data-a="grab" hidden>Grab</button><button class="quiet small" data-a="paste">Paste picture</button><button class="quiet small" data-a="file">Choose file</button>${s.preview ? `<button class="quiet small" data-a="drop">Remove picture</button>` : ""}</div></section>`).join("");
   refreshBar();
 }
@@ -412,4 +429,4 @@ $("savekeys").onclick = async () => {
 };
 $("reponame").textContent = C.repo;
 $("tokenlink").href = "https://github.com/settings/personal-access-tokens/new?name=Tutorial%20Maker&contents=write";
-drawRecent(); if (!store.get("gkey") || !store.get("tkey")) openSetup(true); scrollTo(0, 0);
+fit(); drawRecent(); if (!store.get("gkey") || !store.get("tkey")) openSetup(true); scrollTo(0, 0);

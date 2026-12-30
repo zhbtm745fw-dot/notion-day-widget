@@ -16,5 +16,5 @@ window.CONFIG = {
   style: "Use short, plain sentences. Start each step with an action. Name the exact button, menu, key or value.",
 
   // Picture quality, 0.5 (small) to 0.95 (sharp)
-  quality: 0.88
+  quality: 0.95
 };
