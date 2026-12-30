@@ -106,9 +106,9 @@ function loadYT() {
     s.onerror = () => { apiReady = null; no(new Error("YouTube didn't load. An ad blocker may be stopping it.")) }; document.head.append(s);
   });
 }
-async function openPlayer(id) {
+async function openPlayer(id, fresh) {
   await loadYT();
-  if (player && playerId === id && !playerError) return;
+  if (player && playerId === id && !playerError && !fresh) return;
   if (player) { try { player.destroy() } catch { } player = null }
   if (!$("player")) { const d = document.createElement("div"); d.id = "player"; $("frame").prepend(d) }
   playerError = 0; playerId = id;
@@ -202,6 +202,18 @@ function frameBox() {   // where the video sits inside the shared tab picture
   const ox = (feed.videoWidth - innerWidth * k) / 2, oy = (feed.videoHeight - innerHeight * k) / 2;
   return [ox + r.left * k, oy + r.top * k, r.width * k, r.height * k];
 }
+const HD = LEVELS.indexOf("hd720");
+const hdOrBest = () => level(player.getPlaybackQuality?.()) >= Math.min(HD, bestLevel());
+async function startVideo(at) {
+  player.mute(); player.seekTo(at, true); player.playVideo();
+  const t0 = Date.now();
+  while (!(player.getPlayerState() === 1 && player.getCurrentTime() > 0)) { if (playerError) throw new Error("embed"); if (Date.now() - t0 > 90000) throw new Error("The video didn't start playing."); await wait(200) }
+}
+function lowQuality(steps) {   // YouTube decides the quality. Say what it sent and what to do about it
+  const got = steps.find(s => s.quality)?.quality, all = steps.length === doc.steps.length;
+  const fix = navigator.brave ? "Click the orange Brave lion next to the address bar and turn Shields off for this site. The page reloads. Then click Retake all screenshots. Still blurry? Open this site in Edge." : "Click Retake all screenshots, or open this site in another browser, such as Edge.";
+  return `YouTube only sent this browser a ${got || "low-quality"} video, so ${all ? "the pictures are" : "step " + steps.map(s => doc.steps.indexOf(s) + 1).join(", ") + (steps.length > 1 ? " are" : " is")} blurry. This is not your internet. ${fix}`;
+}
 const noCaptions = () => { try { player.setOption("captions", "track", {}) } catch { } };
 async function shoot(steps) {
   steps = steps.filter(s => s.time != null);
@@ -212,11 +224,15 @@ async function shoot(steps) {
   await stageOpen();
   try {
     say2("Starting the video. If an ad plays, let it finish. Keep this tab open.");
-    player.mute(); player.seekTo(Math.max(0, steps[0].time - 1), true); player.playVideo();
-    const t0 = Date.now();
-    while (!(player.getPlayerState() === 1 && player.getCurrentTime() > 0)) { if (playerError) throw new Error("embed"); if (Date.now() - t0 > 90000) throw new Error("The video didn't start playing."); await wait(200) }
+    const first = Math.max(0, steps[0].time - 1); await startVideo(first);
     $("stage").classList.add("shut"); const missed = [], soft = [];
-    say2("Waiting for the sharpest picture..."); await sharpen(12000);
+    say2("Waiting for the sharpest picture...");
+    if (!await sharpen(12000) && !hdOrBest()) {   // stuck on a blurry version: load the player again from scratch, once
+      say2("YouTube sent a blurry version. Loading it again..."); $("stage").classList.remove("shut");
+      await openPlayer(doc.id, true); if (playerError) throw new Error("embed");
+      await startVideo(first); $("stage").classList.add("shut"); await sharpen(15000);
+    }
+    const patience = hdOrBest() ? 8000 : 2500;
     for (let i = 0; i < steps.length; i++) {
       say2(`Taking picture ${i + 1} of ${steps.length}. About 5 seconds each. Keep this tab open.`);
       const t = Math.max(0, steps[i].time - .5); player.setPlaybackRate?.(.25); player.seekTo(t, true); if (player.getPlayerState() !== 1) player.playVideo();
@@ -226,13 +242,13 @@ async function shoot(steps) {
       // YouTube covers the picture with its title and buttons for about 4 seconds after a jump.
       // Slow motion lets that clear while the video moves on by only about 1 second.
       noCaptions(); await wait(4300); noCaptions(); await wait(250);
-      if (!await sharpen(8000)) soft.push(doc.steps.indexOf(steps[i]) + 1);
+      await sharpen(patience); if (!hdOrBest()) soft.push(steps[i]);
       steps[i].quality = NAMES[LEVELS[level(player.getPlaybackQuality?.())]] || ""; say2(""); await wait(120); await freshFrames(4);
       setImage(steps[i], await toBlob(feed, feed.videoWidth, feed.videoHeight, frameBox()));
     }
     const lines = Math.round(frameBox()[3]);
     if (lines < 700) fail(`These pictures are only ${lines} lines tall because the window is small. Make it full screen with F11, then click Retake all screenshots.`);
-    if (soft.length) fail(`Your internet was too slow for the sharpest picture on step ${soft.join(", ")}. Click "2 sec later" there, or Retake all screenshots.`);
+    if (soft.length) fail(lowQuality(soft));
     if (missed.length) fail(`The video was too slow to load for step ${missed.join(", ")}. Click "2 sec later" on ${missed.length > 1 ? "those steps" : "that step"} to try again.`);
   } finally { await stageClose(); draw() }
 }
