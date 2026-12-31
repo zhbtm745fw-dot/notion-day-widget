@@ -46,3 +46,5 @@ form{margin-bottom:22px}
 #stagetext{position:absolute;left:0;right:0;bottom:0;color:#fff;margin:0 auto 14px;width:fit-content;max-width:90%;padding:8px 14px;border-radius:8px;background:#000c;font-size:15px;text-align:center}#stagetext[hidden]{display:none}
 @media (max-width:560px){form .row{flex-wrap:wrap}form .row button{width:100%}}
 #feed{position:fixed;right:0;bottom:0;width:4px;height:4px;z-index:11;pointer-events:none}
+
+.site{color:#d1242f}@media (prefers-color-scheme:dark){.site{color:#ff6b6b}}
