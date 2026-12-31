@@ -169,9 +169,9 @@ async function videoLength() { for (let i = 0; i < 10; i++) { const d = player?.
 
 async function readVideo(id) {
   const uri = "https://www.youtube.com/watch?v=" + id;
-  let title = "";
+  let title = "", author = "";
   const info = await fetch("https://www.youtube.com/oembed?format=json&url=" + encodeURIComponent(uri)).catch(() => null);
-  if (info?.ok) title = (await info.json().catch(() => ({}))).title || "";
+  if (info?.ok) { const t = await info.json().catch(() => ({})); title = t.title || ""; author = t.author_name || "" }
   else if (info && [400, 401, 403, 404].includes(info.status)) throw new Error("That video is private, removed, or the link is wrong. It has to be public.");
   const about = videoLinks(id);
   await openPlayer(id).catch(() => { playerError = -1 });
@@ -196,7 +196,7 @@ async function readVideo(id) {
   if (!out.steps.length) throw new Error("The AI found no steps in that video.");
   out.steps.forEach(s => { if (s.time != null && len) s.time = Math.min(s.time, Math.max(0, len - 2)) });
   checkLinks(out, info2.urls, uri);
-  return { ...out, kind: "video", id, source: uri, sourceName: title || uri };
+  return { ...out, kind: "video", id, source: uri, sourceName: title || uri, author };
 }
 
 /* ---------- screenshots ---------- */
@@ -385,8 +385,8 @@ function savePictures() {
 /* ---------- copy ---------- */
 function forNotion(d) {
   const p = t => esc(t).split(/\n+/).filter(Boolean).map(x => `<p>${x}</p>`).join("");
-  let h = `<h1>${esc(d.title)}</h1>${p(d.summary)}<p><b>Source: ${esc(siteName(d.source))}</b> · <a href="${esc(d.source)}">${esc(d.sourceName)}</a></p>`;
-  let m = `# ${d.title}\n\n${d.summary}\n\n**Source: ${siteName(d.source)}** · [${d.sourceName}](${d.source})\n\n`;
+  let h = `<h1>${esc(d.title)}</h1>${p(d.summary)}<p><b>Source: ${esc(siteName(d.source))}</b> · <a href="${esc(d.source)}">${esc(d.sourceName)}</a>${d.author ? ` · <b>Author:</b> ${esc(d.author)}` : ""}</p>`;
+  let m = `# ${d.title}\n\n${d.summary}\n\n**Source: ${siteName(d.source)}** · [${d.sourceName}](${d.source})${d.author ? ` · **Author:** ${d.author}` : ""}\n\n`;
   const L = d.links || [], where = l => l.sure === false ? " (read from the video, check it)" : "";
   if (L.length) { h += `<h2>Links</h2><ul>${L.map(l => `<li><b>${esc(siteName(l.url))}:</b> <a href="${esc(l.url)}">${esc(l.name)}</a>${where(l)}</li>`).join("")}</ul>`; m += `## Links\n\n${L.map(l => `- **${siteName(l.url)}:** [${l.name}](${l.url})${where(l)}`).join("\n")}\n\n` }
   if (d.needs.length) { h += `<h2>What you need</h2><ul>${d.needs.map(n => `<li>${esc(n)}</li>`).join("")}</ul>`; m += `## What you need\n\n${d.needs.map(n => "- " + n).join("\n")}\n\n` }
@@ -431,7 +431,7 @@ function refreshBar() {
 function draw() {
   const d = doc; if (!d) return;
   $("result").hidden = false;
-  $("doc").innerHTML = `<h2>${esc(d.title)}</h2><p>${esc(d.summary)}</p><p><b class="site">${esc(siteName(d.source))}</b> <a href="${esc(d.source)}" target="_blank" rel="noopener">${esc(d.sourceName)}</a></p>` +
+  $("doc").innerHTML = `<h2>${esc(d.title)}</h2><p>${esc(d.summary)}</p><p><b class="site">${esc(siteName(d.source))}</b> <a href="${esc(d.source)}" target="_blank" rel="noopener">${esc(d.sourceName)}</a>${d.author ? ` by ${esc(d.author)}` : ""}</p>` +
     (d.links?.length ? `<h2>Links</h2><ul>${d.links.map(l => `<li><b class="site">${esc(siteName(l.url))}</b> <a href="${esc(l.url)}" target="_blank" rel="noopener noreferrer">${esc(l.name)}</a> <span class="hint">Step ${l.step}${l.sure === false ? ", read from the video, so check it" : ""}</span></li>`).join("")}</ul>` : "") +
     (d.needs.length ? `<h2>What you need</h2><ul>${d.needs.map(n => `<li>${esc(n)}</li>`).join("")}</ul>` : "") +
     d.steps.map((s, i) => `<section class="step${active === i ? " on" : ""}" data-i="${i}" tabindex="0"><h3>Step ${i + 1}: ${esc(s.title)}</h3><p>${esc(s.text)}</p>${stepLinks(d, i).map(l => `<p><b>Open:</b> <a href="${esc(l.url)}" target="_blank" rel="noopener noreferrer">${esc(l.name)}</a></p>`).join("")}${s.code ? `<pre><code>${esc(s.code)}</code></pre>` : ""}${s.preview ? `<img src="${esc(s.preview)}" alt="Picture for step ${i + 1}">` : `<div class="empty">No picture yet</div>`}${s.tip ? `<p class="tip"><b>Tip:</b> ${esc(s.tip)}</p>` : ""}<div class="row">` +
