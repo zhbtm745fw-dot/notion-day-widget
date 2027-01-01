@@ -7,10 +7,10 @@ const store = {
   set(k, v) { try { localStorage.setItem("tm_" + k, JSON.stringify(v)) } catch { } },
   del(k) { try { localStorage.removeItem("tm_" + k) } catch { } }
 };
-let doc = null, film = null, strip = null, stream = null, streamKind = null, player = null, playerId = null, playerError = 0, saving = null, active = null, busy = false;
+let doc = null, film = null, strip = null, job = null, stream = null, streamKind = null, player = null, playerId = null, playerError = 0, saving = null, active = null, busy = false;
 
 /* ---------- small helpers ---------- */
-function status(t) { $("status").hidden = !t; $("statustext").textContent = t || "" }
+function status(t) { $("statustext").textContent = t || "" }
 function fail(t) { $("error").hidden = !t; $("error").textContent = t || "" }
 function say(t, cls) { const m = $("copymsg"); m.textContent = t || ""; m.className = "msg " + (cls || "") }
 function youtubeId(u) {
@@ -24,6 +24,56 @@ function youtubeId(u) {
 }
 const mmss = s => { s = Math.max(0, Math.round(s)); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = String(s % 60).padStart(2, "0"); return h ? `${h}:${String(m).padStart(2, "0")}:${x}` : `${m}:${x}` };
 const secs = t => { if (typeof t === "number") return t; const p = String(t || "").match(/\d+(?:\.\d+)?/g); return p ? p.slice(0, 3).reduce((a, b) => a * 60 + +b, 0) : null };
+
+/* ---------- what it is working on right now ---------- */
+const STAGES = { read: "Read the page", write: "Write the steps", record: "Record the video", match: "Match the pictures", save: "Save the pictures" };
+const clip = (t, n) => t.length > n ? t.slice(0, n - 1).trimEnd() + "…" : t;
+function setJob(j) {   // the card under the link: which video or page this is, and how far along it is
+  if (job?.timer && (!j || j.on !== undefined)) { clearInterval(job.timer); job.timer = 0 }
+  if (!j) { job = null; $("job").hidden = true; drawFilm([]); document.title = doc ? "Done: " + clip(doc.sourceName || doc.title, 60) + " | Tutorial Maker" : "Tutorial Maker"; return }
+  job = { ...(j.fresh ? {} : job), ...j }; delete job.fresh;
+  $("job").hidden = false; $("job").classList.toggle("on", !!job.on);
+  $("joblabel").textContent = job.on ? "Processing:" : "Ready:"; $("jobtitle").textContent = job.title || "this link";
+  $("jobby").textContent = [job.site, job.author, job.len ? mmss(job.len) + " long" : ""].filter(Boolean).join(", ");
+  $("jobthumb").hidden = !job.thumb; if (job.thumb && $("jobthumb").getAttribute("src") !== job.thumb) $("jobthumb").src = job.thumb;
+  $("stagetitle").textContent = `Processing: ${job.title || ""}`;
+  if (job.on && job.stages && !job.timer) { const from = Date.now(), tick = () => $("jobtime").textContent = mmss((Date.now() - from) / 1000) + " so far"; tick(); job.timer = setInterval(tick, 1000) }
+  if (!job.on) { $("jobtime").textContent = ""; status("") }
+  document.title = (job.on ? "Processing: " : "") + clip(job.title || "", 60) + (job.title ? " | " : "") + "Tutorial Maker"; drawStages();
+}
+function setStage(id, state, part) {   // state: wait, now, done, skip. part: how much of it is finished, 0 to 1, when that is known
+  if (!job?.stages?.[id]) return; job.stages[id] = { state, part }; drawStages();
+}
+function drawStages() {
+  const all = Object.entries(job?.stages || {}).filter(([, x]) => x.state !== "skip"); $("stages").hidden = !all.length || !job.on;
+  if ($("stages").children.length !== all.length || [...$("stages").children].some((li, i) => li.dataset.id !== all[i][0])) $("stages").innerHTML = all.map(([id]) => `<li data-id="${id}"><span class="ruler"><i></i></span><span>${STAGES[id]}</span></li>`).join("");
+  all.forEach(([id, x], i) => {
+    const li = $("stages").children[i]; li.className = x.state + (x.state === "now" && x.part == null ? " busy" : ""); li.querySelector("i").style.width = x.state === "done" ? "100%" : x.state === "now" && x.part != null ? Math.round(x.part * 100) + "%" : "";
+    if (x.state === "now") li.setAttribute("aria-current", "step"); else li.removeAttribute("aria-current");
+  });
+}
+const stagesFor = (...ids) => Object.fromEntries(ids.map(id => [id, { state: "wait" }]));
+function drawFilm(list) { $("film").querySelectorAll("img").forEach(i => URL.revokeObjectURL(i.src)); $("film").replaceChildren(...list.map(src => Object.assign(new Image(), { src, alt: "" }))); $("film").hidden = !list.length }
+async function showFilm() {   // the real frames that were just recorded
+  const f = film.frames, n = Math.min(24, f.length), pick = Array.from({ length: n }, (x, i) => f[Math.floor(i * f.length / n)]);
+  drawFilm(await Promise.all(pick.map(async x => URL.createObjectURL((await cutOut(x, 260, .8)).blob))));
+}
+async function videoInfo(id) {
+  const r = await fetch("https://www.youtube.com/oembed?format=json&url=" + encodeURIComponent("https://www.youtube.com/watch?v=" + id)).catch(() => null);
+  if (r?.ok) { const t = await r.json().catch(() => ({})); return { title: t.title || "", author: t.author_name || "" } }
+  return { gone: !!r && [400, 401, 403, 404].includes(r.status), title: "", author: "" };
+}
+const thumbOf = id => `https://i.ytimg.com/vi/${id}/mqdefault.jpg`;
+function readLink() { let u = ($("url").value.match(/https?:\/\/\S+/) || [$("url").value.trim()])[0]; if (u && !/^https?:/.test(u)) u = "https://" + u; try { return new URL(u).hostname.includes(".") ? u : null } catch { return null } }
+let peek = 0;
+async function preview() {   // as soon as a link is pasted, show what it is
+  if (busy) return; const me = ++peek, u = $("url").value.trim() && readLink(); if (!u) return setJob(null);
+  const id = youtubeId(u); fail();
+  if (!id) return setJob({ fresh: true, title: clip(u.replace(/^https?:\/\/(www\.)?/, ""), 70), site: siteName(u), link: u });
+  const v = await videoInfo(id); if (me !== peek || busy) return;
+  if (v.gone) { setJob(null); return fail("That video is private, removed, or the link is wrong. It has to be public.") }
+  setJob({ fresh: true, title: v.title || "this video", author: v.author, site: "YouTube", thumb: thumbOf(id), link: u });
+}
 
 /* ---------- free Google AI ---------- */
 const TXT = { type: "STRING" }, NUM = { type: "INTEGER" };
@@ -203,12 +253,11 @@ async function videoLength() { for (let i = 0; i < 10; i++) { const d = player?.
 
 async function openVideo(id) {
   const uri = "https://www.youtube.com/watch?v=" + id, v = { id, uri, title: "", author: "", len: 0 };
-  const info = await fetch("https://www.youtube.com/oembed?format=json&url=" + encodeURIComponent(uri)).catch(() => null);
-  if (info?.ok) { const t = await info.json().catch(() => ({})); v.title = t.title || ""; v.author = t.author_name || "" }
-  else if (info && [400, 401, 403, 404].includes(info.status)) throw new Error("That video is private, removed, or the link is wrong. It has to be public.");
+  const info = await videoInfo(id); if (info.gone) throw new Error("That video is private, removed, or the link is wrong. It has to be public.");
+  v.title = info.title; v.author = info.author; if (v.title) setJob({ title: v.title, author: v.author });
   v.about = videoLinks(id);
   await openPlayer(id).catch(() => { playerError = -1 });
-  v.len = playerError ? 0 : await videoLength();
+  v.len = playerError ? 0 : await videoLength(); if (v.len) setJob({ len: v.len });
   return v;
 }
 async function draftVideo(v) {   // the AI watches the video and writes every step
@@ -217,10 +266,10 @@ async function draftVideo(v) {   // the AI watches the video and writes every st
   if (cuts.length > 1 && cuts[cuts.length - 1][1] - cuts[cuts.length - 1][0] < 120) { const x = cuts.pop(); cuts[cuts.length - 1][1] = x[1] }
   // short videos cut fast, so the AI looks at more pictures per second and sees them larger
   const fps = !len || len > 180 ? 0 : len <= 75 ? 4 : 2, resolution = len && len <= 180 ? "MEDIA_RESOLUTION_HIGH" : len && len <= 600 ? null : "MEDIA_RESOLUTION_LOW";
-  let out = null; status("Finding the links..."); const about = await v.about;
+  let out = null; setStage("write", "now"); status("Finding the links..."); const about = await v.about;
   for (let i = 0; i < cuts.length; i++) {
     const c = cuts[i], part = { fileData: { fileUri: v.uri } };
-    status(cuts.length > 1 ? `Watching part ${i + 1} of ${cuts.length} (long video)...` : "Watching the video... usually a minute or two");
+    status(cuts.length > 1 ? `Watching part ${i + 1} of ${cuts.length} (long video)...` : "The AI is watching the video and writing every step. Usually a minute or two.");
     if (c || fps) part.videoMetadata = { ...(c ? { startOffset: Math.floor(c[0]) + "s", endOffset: Math.floor(c[1]) + "s" } : {}), ...(fps ? { fps } : {}) };
     const extra = `\n- time of each picture: when it is on screen in the full video, as MM:SS.s. Pick a clear, still moment: not a transition, a talking face or a title card. caption: what to look at in it, in under 15 words.` +
       (v.title ? `\nThe video is called: ${v.title}` : "") + (len ? `\nIt is ${mmss(len)} long.` : "") + (c ? `\nThis is only the part from ${mmss(c[0])} to ${mmss(c[1])}.` : "") +
@@ -232,7 +281,7 @@ async function draftVideo(v) {   // the AI watches the video and writes every st
     if (!out) out = j; else { j.links.forEach(l => l.step = (l.step || 1) + out.steps.length); out.links.push(...j.links); out.steps.push(...j.steps); out.needs = [...new Set([...out.needs, ...j.needs])] }
   }
   if (!out.steps.length) throw new Error("The AI found no steps in that video.");
-  checkLinks(out, about.urls, v.uri);
+  checkLinks(out, about.urls, v.uri); setStage("write", "done");
   return { ...out, kind: "video", id: v.id, len, source: v.uri, sourceName: v.title || v.uri, author: v.author };
 }
 
@@ -270,7 +319,7 @@ function toBlob(src, w, h, box, most = 1920, q = C.quality) {
   x.drawImage(src, b[0], b[1], b[2], b[3], 0, 0, c.width, c.height);
   return new Promise((ok, no) => c.toBlob(x => x ? ok(x) : no(new Error("The picture came out empty.")), "image/jpeg", q));
 }
-function fit() { const on = $("stage").classList.contains("live"); $("frame").style.setProperty("--k", on ? Math.min(innerWidth / 1920, innerHeight / 1080) : 1 / 6) }
+function fit() { const on = $("stage").classList.contains("live"); $("frame").style.setProperty("--k", on ? Math.min(innerWidth / 1920, (innerHeight - 48) / 1080) : 1 / 6) }
 addEventListener("resize", fit);
 const LEVELS = ["tiny", "small", "medium", "large", "hd720", "hd1080"], NAMES = { tiny: "144p", small: "240p", medium: "360p", large: "480p", hd720: "720p", hd1080: "1080p" };
 const level = q => /^(hd1080|hd1440|hd2160|highres)/.test(q) ? 5 : LEVELS.indexOf(q);
@@ -316,12 +365,12 @@ function windows(len, times) {   // which parts to play: everything, or only the
 }
 async function makeFilm(id, len, times) {
   await openPlayer(id); if (playerError) throw new Error("embed");
-  const say2 = t => { $("stagetext").textContent = t; $("stagetext").hidden = !t }, parts = windows(len, times), total = parts.reduce((s, x) => s + Math.min(x[1], len || x[1]) - x[0], 0);
+  const say2 = t => { $("stagetext").textContent = t }, parts = windows(len, times), total = parts.reduce((s, x) => s + Math.min(x[1], len || x[1]) - x[0], 0);
   const whole = parts.length === 1 && parts[0][0] === 0, rate = whole && total > 150 ? 2 : 1, gap = Math.min(1.2, Math.max(.35, total / 90));
-  const frames = []; let seen = new Uint8Array(2304), best = "", done = 0;
-  await stageOpen();
+  const frames = []; let seen = new Uint8Array(2304), best = "", done = 0, part0 = 0;
+  setStage("record", "now", 0); $("stagefill").style.width = "0"; await stageOpen();
   try {
-    say2("Starting the video. If an ad plays, let it finish. Keep this tab open.");
+    say2("Starting the video. If an ad plays, let it finish.");
     await startVideo(parts[0][0]); $("stage").classList.add("shut"); say2("Waiting for the sharpest picture...");
     if (!await sharpen(12000) && !hdOrBest()) {   // stuck on a blurry version: load the player again from scratch, once
       say2("YouTube sent a blurry version. Loading it again..."); $("stage").classList.remove("shut");
@@ -329,18 +378,22 @@ async function makeFilm(id, len, times) {
       await startVideo(parts[0][0]); $("stage").classList.add("shut"); await sharpen(15000);
     }
     for (const [from, to] of parts) {
-      let at = from, tries = 0;
+      let at = from, tries = 0; part0 = from;
       while (at < to - .3 && tries++ < 6) at = await play(at, to);
       done += Math.min(to, len || to) - from;
+    }
+    function note(t, from = t) {   // how far along, in the bar under the video
+      const part = Math.min(1, Math.max(0, (done + t - from) / total)), left = (1 - part) * total / rate + 4; $("stagefill").style.width = part * 100 + "%"; setStage("record", "now", part);
+      say2(`${whole ? "Recording the video" : "Recording the important parts"}, ${left < 50 ? Math.ceil(left / 10) * 10 + " seconds" : Math.ceil(left / 60) + " min"} left. Keep this tab open.`);
     }
     async function play(from, to) {   // records from..to. Gives back where it stopped if something got in the way
       player.setPlaybackRate?.(.25); player.seekTo(from, true); player.playVideo();
       const a = Date.now(); let t = 0;
       for (; ;) { await wait(120); if (!live()) throw new Error("Sharing was stopped before all the pictures were taken."); t = player.getCurrentTime(); if (player.getPlayerState() === 1 && t >= from - .2 && t < from + 6) break; if (Date.now() - a > 15000) return from + 2 }
       // YouTube covers the picture with its title for about 4 seconds after a jump. Slow motion lets that clear while the video moves on by 1 second.
-      noCaptions(); say2(`Recording ${whole ? "the video" : "the important parts"}, about ${Math.max(1, Math.round((total - done) / rate / 60 * 10) / 10)} min left. Keep this tab open.`);
-      await wait(2200); say2(""); await wait(2100); noCaptions(); await wait(150); await freshFrames(3); player.setPlaybackRate?.(rate);
-      let kept = null, before = null, last = -9, stuck = Date.now(), old = -1, newShot = 0;
+      noCaptions(); note(from, part0);
+      await wait(4300); noCaptions(); await wait(150); await freshFrames(3); player.setPlaybackRate?.(rate);
+      let kept = null, before = null, last = -9, stuck = Date.now(), old = -1, newShot = 0, noted = 0;
       for (; ;) {
         await wait(70); if (!live()) throw new Error("Sharing was stopped before all the pictures were taken.");
         t = player.getCurrentTime(); const state = player.getPlayerState();
@@ -348,6 +401,7 @@ async function makeFilm(id, len, times) {
         if (document.hidden) { player.pauseVideo(); while (document.hidden) { await wait(500); if (!live()) throw new Error("Sharing was stopped before all the pictures were taken.") } return Math.max(from, t - 1) }
         if (t !== old) { old = t; stuck = Date.now() } else if (Date.now() - stuck > 12000) return t + 1;
         if (state !== 1) { if (state === 2) player.playVideo(); continue }
+        if (Date.now() - noted > 500) { noted = Date.now(); note(t, part0) }
         const box = frameBox(), now = look(feed, box), cut = change(now, kept), moving = change(now, before); before = now;
         for (let i = 0; i < 2304; i++) if (now[i] > seen[i]) seen[i] = now[i];
         if (cut > 10 && !newShot) newShot = Date.now(); if (cut <= 10) newShot = 0;
@@ -360,7 +414,7 @@ async function makeFilm(id, len, times) {
   } finally { await stageClose(); player.setPlaybackRate?.(1) }
   if (!frames.length) throw new Error("No pictures could be taken from this video. Click Take pictures to try again.");
   frames.sort((a, b) => a.t - b.t).forEach((f, i) => f.n = i + 1);
-  film = { id, frames, crop: await findBars(frames, seen), quality: best };
+  film = { id, frames, crop: await findBars(frames, seen), quality: best }; setStage("record", "done"); if (job) await showFilm();
   if (innerHeight < 700) fail("The pictures are small because the window is small. Make it full screen with F11, then click Retake all pictures.");
   else if (!hdOrBest()) fail(lowQuality(best));
   return film;
@@ -396,11 +450,11 @@ function thin(list, times) {   // at most 110 frames: the ones near a wanted mom
   return list.length <= 110 ? list : [...list].sort((a, b) => near(b) + b.jump - near(a) - a.jump).slice(0, 110).sort((a, b) => a.t - b.t);
 }
 async function illustrate() {
-  const old = doc.steps, out = [], sets = groups(old);
+  const old = doc.steps, out = [], sets = groups(old); setStage("match", "now");
   let n = 0, problem = "";
   for (const g of sets) {
     const from = old.indexOf(g.steps[0]), draft = g.steps.map((s, i) => ({ from: from + i + 1, title: s.title, text: s.text, settings: s.settings, why: s.why, more: s.more, code: s.code, tip: s.tip, pictures: s.pics.filter(p => p.time != null).map(p => ({ time: mmss(p.time), caption: p.caption })) }));
-    status(sets.length > 1 ? `Matching pictures to the steps, part ${++n} of ${sets.length}...` : "Matching pictures to the steps...");
+    status(sets.length > 1 ? `Matching pictures to the steps, part ${++n} of ${sets.length}...` : "The AI is looking at the recorded pictures and picking the ones that show each step.");
     let got = [];
     if (!problem && g.frames.length) try {
       const parts = [{ text: `Here is the draft of an in-depth tutorial made from the video "${doc.sourceName}", and after it real frames from that video, each with its number and time. Give back the finished steps.
@@ -438,20 +492,21 @@ ${JSON.stringify(draft)}` }];
     s.pics = [...pics, ...own.filter(p => !pics.includes(p))];
   }
   for (const l of doc.links || []) { const i = out.findIndex(s => s.from === l.step); if (i >= 0) l.step = i + 1 }
-  out.forEach(s => { delete s.from; s.rows = {} }); doc.steps = out; doc.quality = film.quality;
+  out.forEach(s => { delete s.from; s.rows = {} }); doc.steps = out; doc.quality = film.quality; setStage("match", "done");
   return problem;
 }
 async function takePictures() {   // film the video, then match the frames to the steps
   if (busy) return; busy = true; fail(); refreshBar();
+  setJob({ fresh: true, on: true, title: doc.sourceName, author: doc.author, site: "YouTube", len: doc.len, thumb: thumbOf(doc.id), stages: stagesFor("record", "match", "save") }); scrollTo(0, 0);
   try {
     if (!live() || streamKind !== "self") await shareThisTab();
     await makeFilm(doc.id, doc.len || await lengthOf(doc.id), doc.steps.flatMap(s => s.pics.map(p => p.time)).filter(t => t != null)); stopStream();
     await finish();
   } catch (e) { pictureTrouble(e) }
-  if (streamKind === "self") stopStream(); status(""); busy = false; draw();
+  if (streamKind === "self") stopStream(); setJob(null); busy = false; draw();
 }
 async function finish() {
-  const problem = await illustrate(); status(""); draw(); remember();
+  const problem = await illustrate(); draw(); remember(); setStage("save", "now", 0); status("Saving the pictures online, so Notion can show them.");
   if (problem) fail(`The pictures were placed by time only, because the AI couldn't check them: ${problem} Click Retake all pictures later to have them matched.`);
   await savePictures();
 }
@@ -467,20 +522,21 @@ async function addPicture(step, file) {
 
 /* ---------- articles ---------- */
 async function readArticle(url) {
-  status("Reading the page...");
+  setStage("read", "now"); status("Reading the page...");
   const r = await fetch("https://r.jina.ai/" + url, { headers: { Accept: "application/json" } });
   const j = await r.json().catch(() => ({})), d = j.data;
   if (!r.ok || !d?.content) throw new Error(r.status === 429 ? "The free page reader needs a break. Try again in a minute." : "That page couldn't be read. It may need a login or block readers.");
+  if (d.title) setJob({ title: d.title }); setStage("read", "done"); setStage("write", "now");
   const pics = [];
   const text = d.content.replace(/!\[([^\]]*)\]\((https?:[^)\s]+)[^)]*\)/g, (m, alt, u) => {
     if (/\.svg(\?|$)|icon|logo|avatar|sprite|pixel|badge/i.test(u) || pics.some(p => p === u)) return "";
     pics.push(u); return ` [[PICTURE ${pics.length}: ${alt.replace(/^Image \d+:?\s*/, "").slice(0, 80)}]] `;
   }).slice(0, 200000);
   const given = [...new Set([...text.matchAll(/\]\((https?:[^)\s]+)/g)].map(m => webUrl(m[1])).filter(Boolean))];
-  status("Writing the steps...");
+  status("The AI is writing every step. Usually under a minute.");
   const out = clean(await ask([{ text: rules("article") + `\n- The LINK LIST is the links inside the article.\n- image of each picture: the number of a [[PICTURE n]] that belongs to that step. Use every picture that helps, each one once. Leave pictures empty if none fits. caption: what it shows, in under 15 words.\n\nARTICLE: ${d.title || ""}\n\n${text}` }], schemaFor("image")));
   if (!out.steps.length) throw new Error("The AI found no steps on that page.");
-  checkLinks(out, given, url); status("Getting the pictures...");
+  checkLinks(out, given, url); setStage("write", "done"); setStage("save", "now"); status("Getting the pictures...");
   const used = new Set();
   for (const s of out.steps) s.pics = s.pics.filter(p => { const u = pics[p.image - 1]; if (!u || used.has(u)) return false; used.add(u); p.url = p.preview = u; return true });
   await Promise.all(out.steps.flatMap(s => s.pics).map(async p => {
@@ -542,7 +598,7 @@ function savePictures() {
             const b = await gh("/git/blobs", { method: "POST", body: { content: await b64(await x.make()), encoding: "base64" } });
             tree.push({ path: x.path, mode: "100644", type: "blob", sha: b.sha });
           }));
-          ready = Math.min(list.length, i + 4); say(`Saving pictures, ${ready} of ${list.length}...`);
+          ready = Math.min(list.length, i + 4); say(`Saving pictures, ${ready} of ${list.length}...`); setStage("save", "now", ready / list.length);
         }
         for (let n = 0; ; n++) {
           try {
@@ -625,12 +681,12 @@ function refreshBar() {
 const btn = (a, t, k) => `<button class="quiet small" data-a="${a}"${k ? ` data-k="${k}"` : ""}>${t}</button>`;
 function drawStep(d, s, i) {
   const t = startOf(s), film1 = d.kind === "video" && canShoot() && !d.noEmbed, pics = s.pics.filter(p => p.preview);
-  return `<section class="step${active === i ? " on" : ""}" data-i="${i}" tabindex="0"><h3>Step ${i + 1}: ${esc(s.title)}</h3><p>${esc(s.text)}</p>` +
+  return `<section class="step${active === i ? " on" : ""}" data-i="${i}" id="step${i + 1}" tabindex="0"><h3><span>Step ${i + 1}</span> ${esc(s.title)}</h3><p>${esc(s.text)}</p>` +
     stepLinks(d, i).map(l => `<p><b>Open:</b> <a href="${esc(l.url)}" target="_blank" rel="noopener noreferrer">${esc(l.name)}</a></p>`).join("") + (s.code ? `<pre><code>${esc(s.code)}</code></pre>` : "") +
     (s.settings?.length ? `<div class="wide"><table><thead><tr><th>Setting</th><th>Value</th><th>What it does</th></tr></thead><tbody>${s.settings.map(v => `<tr><td>${esc(v.name)}</td><td><b>${esc(v.value)}</b></td><td>${esc(v.note)}</td></tr>`).join("")}</tbody></table></div>` : "") +
     (pics.length ? `<div class="pics">${pics.map(p => `<figure class="${tall(p) ? "tall" : ""}"><img src="${esc(p.preview)}" alt="${esc(p.caption)}"><figcaption contenteditable="plaintext-only" data-k="${p.id}" spellcheck="false" aria-label="Caption">${esc(p.caption)}</figcaption><div class="row">${film1 ? btn("swap", "Change", p.id) : ""}${btn("drop", "Remove", p.id)}${d.kind === "video" && p.time != null ? `<a class="hint" href="${esc(watchUrl(d, p.time))}" target="_blank" rel="noopener">${mmss(Math.floor(p.time))}</a>` : ""}</div></figure>`).join("")}</div>` : `<div class="empty">No picture yet</div>`) +
     (strip?.i === i ? `<div class="strip"><p class="hint">Click the picture you want. <button class="quiet small" data-a="close">Close</button></p><div>${strip.list.map(f => `<button data-a="pick" data-k="${f.n}" aria-label="Picture at ${mmss(Math.floor(f.t))}"><img src="${f.src}" alt=""><span>${mmss(Math.floor(f.t))}.${Math.floor(f.t * 10 % 10)}</span></button>`).join("")}</div></div>` : "") +
-    (s.why ? `<p><b>Why it works:</b> ${esc(s.why)}</p>` : "") + (s.more ? `<p class="tip"><b>Extra background (not from the ${d.kind}):</b> ${esc(s.more)}</p>` : "") + (s.tip ? `<p class="tip"><b>Tip:</b> ${esc(s.tip)}</p>` : "") +
+    (s.why ? `<p><b>Why it works:</b> ${esc(s.why)}</p>` : "") + (s.more ? `<p class="aside"><b>Extra background (not from the ${d.kind}):</b> ${esc(s.more)}</p>` : "") + (s.tip ? `<p class="aside"><b>Tip:</b> ${esc(s.tip)}</p>` : "") +
     `<div class="row">${film1 ? btn("more", "Add from video") : ""}<button class="quiet small" data-a="grab" hidden>Grab</button>${btn("paste", "Paste picture")}${btn("file", "Choose file")}</div></section>`;
 }
 function draw() {
@@ -639,6 +695,7 @@ function draw() {
   $("doc").innerHTML = `<h2>${esc(d.title)}</h2><p>${esc(d.summary)}</p><p><b class="site">${esc(siteName(d.source))}</b> <a href="${esc(d.source)}" target="_blank" rel="noopener">${esc(d.sourceName)}</a>${d.author ? ` by ${esc(d.author)}` : ""}${d.quality ? ` <span class="hint">${esc(d.quality)}</span>` : ""}</p>` +
     (d.links?.length ? `<h2>Links</h2><ul>${d.links.map(l => `<li><b class="site">${esc(siteName(l.url))}</b> <a href="${esc(l.url)}" target="_blank" rel="noopener noreferrer">${esc(l.name)}</a> <span class="hint">Step ${l.step}${l.sure === false ? ", read from the video, so check it" : ""}</span></li>`).join("")}</ul>` : "") +
     (d.needs.length ? `<h2>What you need</h2><ul>${d.needs.map(n => `<li>${esc(n)}</li>`).join("")}</ul>` : "") + d.steps.map((s, i) => drawStep(d, s, i)).join("");
+  $("toc").innerHTML = d.steps.map((s, i) => `<li><a href="#step${i + 1}">${esc(s.title)}</a></li>`).join("");
   refreshBar();
 }
 async function openStrip(i, k) {   // show the recorded frames around this step, to pick another one
@@ -683,16 +740,18 @@ $("manual").onclick = async () => { if (streamKind === "other") return stopStrea
 
 $("form").onsubmit = async e => {
   e.preventDefault(); if (busy) return; fail(); say("");
-  let u = ($("url").value.match(/https?:\/\/\S+/) || [$("url").value.trim()])[0]; if (u && !/^https?:/.test(u)) u = "https://" + u;
-  try { if (!new URL(u).hostname.includes(".")) throw 0 } catch { return fail("Paste a full link, like https://www.youtube.com/watch?v=...") }
+  const u = readLink(); if (!u) return fail("Paste a full link, like https://www.youtube.com/watch?v=...");
   if (!store.get("gkey")) { openSetup(true); return setupMsg("Add the Google AI key first.", "wrong") }
-  const id = youtubeId(u); busy = true; active = null; refreshBar(); let refused = false;
+  const id = youtubeId(u), known = job?.link === u ? job : {}; busy = true; active = null; refreshBar(); let refused = false;
+  setJob({ title: clip(u.replace(/^https?:\/\/(www\.)?/, ""), 70), site: siteName(u), thumb: id ? thumbOf(id) : "", ...known, fresh: true, on: true, stages: id ? stagesFor("write", "record", "match", "save") : stagesFor("read", "write", "save") });
   if (id && canShoot()) { try { await shareThisTab() } catch { refused = true } }
   $("result").hidden = true; doc = film = strip = null; status("Opening the link...");
   try {
-    if (!id) { doc = await readArticle(u); status(""); draw(); await savePictures() }
+    if (!id) { doc = await readArticle(u); draw(); await savePictures() }
     else {
-      const v = await openVideo(id), blocked = playerError > 0, draft = draftVideo(v); draft.catch(() => { });
+      if (!live()) for (const x of ["record", "match", "save"]) setStage(x, "skip");
+      const v = await openVideo(id), blocked = playerError > 0; if (blocked) for (const x of ["record", "match", "save"]) setStage(x, "skip");
+      const draft = draftVideo(v); draft.catch(() => { });
       let trouble = null;
       // a short video is recorded from start to end while the AI watches it
       if (live() && !blocked && v.len && v.len <= C.watchAll) try { await makeFilm(id, v.len) } catch (x) { trouble = x }
@@ -706,8 +765,9 @@ $("form").onsubmit = async e => {
     }
   } catch (x) { fail(x.message || String(x)) }
   if (streamKind === "self") stopStream();
-  status(""); busy = false; if (doc) draw(); refreshBar();
+  busy = false; if (doc) { setJob(null); draw(); $("url").value = "" } else setJob({ on: false, stages: null }); refreshBar();
 };
+$("url").addEventListener("input", () => { preview() });
 
 /* ---------- recent and settings ---------- */
 function remember() {
@@ -715,11 +775,15 @@ function remember() {
   const d = { ...doc, steps: doc.steps.map(s => ({ ...s, pics: s.pics.map(({ blob, preview, ...p }) => p) })) };
   store.set("recent", [d, ...store.get("recent", []).filter(x => x.key !== d.key)].slice(0, 15)); drawRecent();
 }
-function drawRecent() { const l = store.get("recent", []); $("recent").hidden = !l.length; $("recentlist").innerHTML = l.map((d, i) => `<li><button class="quiet" type="button" data-i="${i}">${esc(d.title)}</button></li>`).join("") }
+const firstPic = d => d.steps.flatMap(s => s.pics || [{ url: s.url }]).find(p => p.url)?.url || (d.id ? thumbOf(d.id) : "");
+function drawRecent() {
+  const l = store.get("recent", []); $("recent").hidden = !l.length;
+  $("recentlist").innerHTML = l.map((d, i) => `<li><button type="button" data-i="${i}"><span class="thumb">${firstPic(d) ? `<img src="${esc(d.kind === "video" ? thumbOf(d.id) : firstPic(d))}" alt="" loading="lazy">` : ""}</span><span><b>${esc(d.title)}</b><small>${esc([siteName(d.source), d.author, `${d.steps.length} steps`].filter(Boolean).join(", "))}</small></span></button></li>`).join("");
+}
 $("recentlist").onclick = e => {
   const b = e.target.closest("button"); if (!b || busy || saving) return; doc = store.get("recent", [])[+b.dataset.i]; strip = null;
   doc.steps.forEach(s => { s.settings ||= []; s.pics ||= [newPic({ time: s.time ?? null, url: s.url })]; s.pics.forEach(p => p.preview = p.url) });   // older ones had one picture per step
-  active = null; fail(); say(""); draw(); scrollTo(0, 0);
+  active = null; fail(); say(""); setJob(null); document.title = "Tutorial Maker"; draw(); $("result").scrollIntoView({ block: "start" });
 };
 function setupMsg(t, c) { $("setupmsg").textContent = t; $("setupmsg").className = "msg " + (c || "") }
 function openSetup(on) { $("setup").hidden = !on; if (on) { marks(); $("setup").scrollIntoView({ block: "start" }) } }
