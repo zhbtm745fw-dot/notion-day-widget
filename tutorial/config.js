@@ -9,11 +9,21 @@ window.CONFIG = {
   repo: "notion-day-widget",
   branch: "images",
 
-  // Most steps in one set of instructions
-  maxSteps: 15,
+  // Most steps in one tutorial, and most pictures in one step
+  maxSteps: 40,
+  picturesPerStep: 6,
 
-  // How the instructions should be written
-  style: "Use short, plain sentences. Start each step with an action. Name the exact button, menu, key or value.",
+  // Videos up to this many seconds are recorded from start to end, so no shot is missed.
+  // In longer ones, only the seconds around each step are recorded.
+  watchAll: 300,
+
+  // Extra wishes for how the steps are written
+  style: "Use plain words and explain any term a beginner wouldn't know. Name the exact button, menu, key or value.",
+
+  // Tall pictures (Shorts, phone screens) are put side by side. Colors behind and under them.
+  // For Notion in light mode use "#ffffff" and "#37352f".
+  pictureBackground: "#191919",
+  pictureText: "#e6e6e4",
 
   // Picture quality, 0.5 (small) to 0.95 (sharp)
   quality: 0.95
