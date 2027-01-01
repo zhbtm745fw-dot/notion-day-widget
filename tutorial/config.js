@@ -17,6 +17,10 @@ window.CONFIG = {
   // In longer ones, only the seconds around each step are recorded.
   watchAll: 300,
 
+  // Keep sharing this tab after a guide is done, so your browser asks only once.
+  // false: stop after every guide, and ask each time.
+  keepSharing: true,
+
   // Extra wishes for how the steps are written
   style: "Use plain words and explain any term a beginner wouldn't know. Name the exact button, menu, key or value.",
 

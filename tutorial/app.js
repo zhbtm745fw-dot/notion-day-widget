@@ -289,6 +289,7 @@ async function draftVideo(v) {   // the AI watches the video and writes every st
 const canShoot = () => !!navigator.mediaDevices?.getDisplayMedia;
 const live = () => !!stream && stream.getVideoTracks()[0]?.readyState === "live";
 function stopStream() { stream?.getTracks().forEach(t => t.stop()); stream = null; streamKind = null; refreshBar() }
+function doneSharing() { if (streamKind === "self" && C.keepSharing === false) stopStream() }   // stays on for the next guide, so the browser asks only once
 async function shareThisTab() {
   if (live() && streamKind === "self") return;
   stopStream();
@@ -500,10 +501,10 @@ async function takePictures() {   // film the video, then match the frames to th
   setJob({ fresh: true, on: true, title: doc.sourceName, author: doc.author, site: "YouTube", len: doc.len, thumb: thumbOf(doc.id), stages: stagesFor("record", "match", "save") }); scrollTo(0, 0);
   try {
     if (!live() || streamKind !== "self") await shareThisTab();
-    await makeFilm(doc.id, doc.len || await lengthOf(doc.id), doc.steps.flatMap(s => s.pics.map(p => p.time)).filter(t => t != null)); stopStream();
+    await makeFilm(doc.id, doc.len || await lengthOf(doc.id), doc.steps.flatMap(s => s.pics.map(p => p.time)).filter(t => t != null)); doneSharing();
     await finish();
   } catch (e) { pictureTrouble(e) }
-  if (streamKind === "self") stopStream(); setJob(null); busy = false; draw();
+  doneSharing(); setJob(null); busy = false; draw();
 }
 async function finish() {
   const problem = await illustrate(); draw(); remember(); setStage("save", "now", 0); status("Saving the pictures online, so Notion can show them.");
@@ -702,7 +703,7 @@ async function openStrip(i, k) {   // show the recorded frames around this step,
   if (film?.id !== doc.id) {
     busy = true; fail(); refreshBar();
     try { await shareThisTab(); await makeFilm(doc.id, doc.len || await lengthOf(doc.id), doc.steps.flatMap(s => s.pics.map(p => p.time)).filter(t => t != null)) }
-    catch (e) { pictureTrouble(e); return } finally { stopStream(); busy = false; refreshBar() }
+    catch (e) { pictureTrouble(e); return } finally { doneSharing(); busy = false; refreshBar() }
   }
   strip?.list.forEach(f => URL.revokeObjectURL(f.src));
   const s = doc.steps[i], t = s.pics.find(p => p.id === k)?.time ?? startOf(s) ?? 0, last = Math.max(t, ...(k ? [] : s.pics.map(p => p.time || 0)));
@@ -757,14 +758,14 @@ $("form").onsubmit = async e => {
       if (live() && !blocked && v.len && v.len <= C.watchAll) try { await makeFilm(id, v.len) } catch (x) { trouble = x }
       doc = await draft; doc.noEmbed = blocked; draw(); remember();
       if (!film && !trouble && live() && !blocked) try { await makeFilm(id, v.len, doc.steps.flatMap(s => s.pics.map(p => p.time)).filter(t => t != null)) } catch (x) { trouble = x }
-      if (streamKind === "self") stopStream();
+      doneSharing();
       if (film) await finish();
       else if (trouble || blocked) pictureTrouble(trouble || new Error("embed"));
       else if (refused) fail("The steps are ready. For pictures, click Take pictures, then Share.");
       else if (!canShoot()) fail("The steps are ready. Automatic pictures only work on a computer, in Chrome or Edge.");
     }
   } catch (x) { fail(x.message || String(x)) }
-  if (streamKind === "self") stopStream();
+  doneSharing();
   busy = false; if (doc) { setJob(null); draw(); $("url").value = "" } else setJob({ on: false, stages: null }); refreshBar();
 };
 $("url").addEventListener("input", () => { preview() });
