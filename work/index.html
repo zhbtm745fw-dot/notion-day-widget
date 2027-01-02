@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Work Calculator</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M5 2h17l5 5v23H5z' fill='%232340b5'/><circle cx='11' cy='11' r='2.5' fill='%23fff'/><circle cx='11' cy='18' r='2.5' fill='%23fff'/><path d='M16 11h7M16 18h7M9 25h14' stroke='%23fff' stroke-width='2.5'/></svg>">
+<link rel="stylesheet" href="style.css?v=1">
+</head>
+<body>
+<header>
+  <h1>Work Calculator</h1>
+  <button type="button" class="quiet" id="clear">Clear my numbers</button>
+</header>
+<main>
+  <form id="form" autocomplete="off" novalidate>
+    <fieldset>
+      <legend>Your last paycheck</legend>
+      <div class="two">
+        <label>Gross pay <small>Before anything is taken out</small><span class="money"><input id="gross" inputmode="decimal" placeholder="0.00"></span></label>
+        <label>Take-home pay <small>What you actually got</small><span class="money"><input id="net" inputmode="decimal" placeholder="0.00"></span></label>
+      </div>
+      <p class="read" id="tax" aria-live="polite"></p>
+    </fieldset>
+
+    <fieldset>
+      <legend>Your job</legend>
+      <div class="two">
+        <label>Hourly pay <small>Before tax</small><span class="money"><input id="rate" inputmode="decimal" placeholder="0.00"></span></label>
+        <label>Hours a week <small>How much you plan to work</small><input id="hours" inputmode="decimal"></label>
+      </div>
+      <input type="range" id="slide" min="1" max="60" step="1" aria-label="Hours a week">
+      <div class="two">
+        <label>Paid every <small>How often checks come</small><select id="every">
+          <option value="week">Week</option><option value="2 weeks">2 weeks</option>
+          <option value="half month">Half month (2 times a month)</option><option value="month">Month</option></select></label>
+        <label>Next payday <small>Blank starts counting today</small><input type="date" id="first"></label>
+      </div>
+    </fieldset>
+
+    <fieldset>
+      <legend>Your goal</legend>
+      <label>What it's for <small>Optional</small><input id="what" maxlength="60" placeholder="New laptop"></label>
+      <div class="two">
+        <label>Money you have now<span class="money"><input id="have" inputmode="decimal" placeholder="0.00"></span></label>
+        <label>Money you need<span class="money"><input id="goal" inputmode="decimal" placeholder="0.00"></span></label>
+      </div>
+      <label>Spending a week <small>Optional. What you'll use up from your pay along the way</small><span class="money half"><input id="spend" inputmode="decimal" placeholder="0.00"></span></label>
+    </fieldset>
+  </form>
+
+  <div id="side">
+    <section id="card" aria-live="polite" aria-labelledby="answer">
+      <p id="lead"></p>
+      <h2 id="answer"></h2>
+      <p id="sub"></p>
+      <table id="rows" hidden>
+        <thead><tr><td></td><th scope="col">Payday</th><th scope="col">Take-home</th><th scope="col">You'll have</th></tr></thead>
+        <tbody></tbody>
+      </table>
+      <button type="button" class="quiet" id="more" hidden></button>
+    </section>
+
+    <section id="extra" hidden>
+      <h3>What if I worked...</h3>
+      <div id="compare"></div>
+      <h3><label for="by">Need it by a certain day?</label></h3>
+      <div class="by"><input type="date" id="by"><p id="byanswer" aria-live="polite"></p></div>
+    </section>
+
+    <p id="note">This is an estimate. The part taken out can change when your hours change, so type in your newest paycheck now and then. Your numbers are saved only in this browser.</p>
+  </div>
+</main>
+<script src="config.js?v=1"></script>
+<script src="calc.js?v=1"></script>
+<script src="app.js?v=1"></script>
+</body>
+</html>
