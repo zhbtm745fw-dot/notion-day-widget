@@ -6,7 +6,7 @@
 <meta name="robots" content="noindex">
 <title>Work Calculator</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M5 2h17l5 5v23H5z' fill='%232340b5'/><circle cx='11' cy='11' r='2.5' fill='%23fff'/><circle cx='11' cy='18' r='2.5' fill='%23fff'/><path d='M16 11h7M16 18h7M9 25h14' stroke='%23fff' stroke-width='2.5'/></svg>">
-<link rel="stylesheet" href="style.css?v=1">
+<link rel="stylesheet" href="style.css?v=2">
 </head>
 <body>
 <header>
@@ -28,7 +28,7 @@
       <legend>Your job</legend>
       <div class="two">
         <label>Hourly pay <small>Before tax</small><span class="money"><input id="rate" inputmode="decimal" placeholder="0.00"></span></label>
-        <label>Hours a week <small>How much you plan to work</small><input id="hours" inputmode="decimal"></label>
+        <label>Hours a week <small>Your usual week</small><input id="hours" inputmode="decimal"></label>
       </div>
       <input type="range" id="slide" min="1" max="60" step="1" aria-label="Hours a week">
       <div class="two">
@@ -40,13 +40,31 @@
     </fieldset>
 
     <fieldset>
+      <legend>Hours for certain dates</legend>
+      <p class="hint">For times when your max hours change, like 40 in winter and 30 in spring. Any other dates use your usual week.</p>
+      <div id="ranges"></div>
+      <button type="button" class="quiet" id="add">Add dates</button>
+      <p class="read bad" id="rangenote" aria-live="polite" hidden></p>
+    </fieldset>
+
+    <fieldset>
+      <legend>Vault and Expenditures</legend>
+      <label>Goes to your Vault <small>Percent of each take-home check. The rest goes to Expenditures.</small><span class="percent half"><input id="vault" inputmode="decimal" placeholder="0"></span></label>
+      <p class="read" id="split" aria-live="polite"></p>
+      <div class="two">
+        <label>In your Vault now<span class="money"><input id="haveVault" inputmode="decimal" placeholder="0.00"></span></label>
+        <label>In Expenditures now<span class="money"><input id="have" inputmode="decimal" placeholder="0.00"></span></label>
+      </div>
+      <label>Spending a week <small>Optional. Comes out of Expenditures along the way</small><span class="money half"><input id="spend" inputmode="decimal" placeholder="0.00"></span></label>
+    </fieldset>
+
+    <fieldset>
       <legend>Your goal</legend>
       <label>What it's for <small>Optional</small><input id="what" maxlength="60" placeholder="New laptop"></label>
       <div class="two">
-        <label>Money you have now<span class="money"><input id="have" inputmode="decimal" placeholder="0.00"></span></label>
-        <label>Money you need<span class="money"><input id="goal" inputmode="decimal" placeholder="0.00"></span></label>
+        <label>Amount you want<span class="money"><input id="goal" inputmode="decimal" placeholder="0.00"></span></label>
+        <label>Where you want it<select id="into"><option value="spend">Expenditures</option><option value="vault">Vault</option></select></label>
       </div>
-      <label>Spending a week <small>Optional. What you'll use up from your pay along the way</small><span class="money half"><input id="spend" inputmode="decimal" placeholder="0.00"></span></label>
     </fieldset>
   </form>
 
@@ -56,24 +74,26 @@
       <h2 id="answer"></h2>
       <p id="sub"></p>
       <table id="rows" hidden>
-        <thead><tr><td></td><th scope="col">Payday</th><th scope="col">Take-home</th><th scope="col">You'll have</th></tr></thead>
+        <thead><tr><td></td><th scope="col">Payday</th><th scope="col">Hours</th><th scope="col" class="pay">Take-home</th><th scope="col" class="vault">Vault</th><th scope="col">Expenditures</th></tr></thead>
         <tbody></tbody>
       </table>
       <button type="button" class="quiet" id="more" hidden></button>
     </section>
 
     <section id="extra" hidden>
-      <h3>What if I worked...</h3>
-      <div id="compare"></div>
-      <h3><label for="by">Need it by a certain day?</label></h3>
+      <h3><label for="by">How much do I need to work?</label></h3>
+      <p id="total"></p>
       <div class="by"><input type="date" id="by"><p id="byanswer" aria-live="polite"></p></div>
+      <h3>What if I worked...</h3>
+      <p class="hint" id="comparenote" hidden>Never past the max hours you set for your dates.</p>
+      <div id="compare"></div>
     </section>
 
-    <p id="note">This is an estimate. The part taken out can change when your hours change, so type in your newest paycheck now and then. Your numbers are saved only in this browser.</p>
+    <p id="note">This is an estimate. The part taken out can change when your hours change, so type in your newest paycheck now and then. Each check is counted as paying for the days since the payday before it. Your numbers are saved only in this browser.</p>
   </div>
 </main>
-<script src="config.js?v=1"></script>
-<script src="calc.js?v=1"></script>
-<script src="app.js?v=1"></script>
+<script src="config.js?v=2"></script>
+<script src="calc.js?v=2"></script>
+<script src="app.js?v=2"></script>
 </body>
 </html>

@@ -5,6 +5,9 @@ window.CONFIG = {
   hoursPerWeek: 20,
   paidEvery: "2 weeks",        // "week", "2 weeks", "half month" or "month"
 
+  // The percent of each take-home check that goes to your Vault. The rest goes to Expenditures.
+  vaultPercent: 0,
+
   // Hours past this many in a week are paid extra. 1.5 = time and a half. Use 1 if your job doesn't pay overtime.
   overtimeAfter: 40,
   overtimePay: 1.5,
